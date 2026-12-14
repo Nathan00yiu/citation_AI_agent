@@ -4,6 +4,12 @@ A modular Python CLI and library that reviews research papers (`.pdf`, `.tex` + 
 
 ---
 
+## Try the program:
+
+https://nathan00yiu.github.io/citation_AI_agent/
+
+---
+
 ## Why This Tool?
 
 Modern manuscripts—especially AI-assisted drafts—often suffer from subtle citation bugs:
