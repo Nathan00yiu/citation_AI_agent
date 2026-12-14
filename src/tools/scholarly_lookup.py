@@ -59,6 +59,7 @@ class ScholarlyCache:
     ) -> str:
         raw = json.dumps(
             {
+                "v": 2,
                 "title": (title or "").strip().lower(),
                 "authors": [a.strip().lower() for a in (authors or [])],
                 "year": year,
@@ -159,11 +160,16 @@ def _score_candidate(
     score = 0.0
     weights = 0.0
     if query_title and work.canonical_title:
-        title_sim = difflib.SequenceMatcher(
-            None,
-            re.sub(r"\W+", " ", query_title.lower()).strip(),
-            re.sub(r"\W+", " ", work.canonical_title.lower()).strip(),
-        ).ratio()
+        t1 = re.sub(r"\W+", " ", query_title.lower()).strip()
+        t2 = re.sub(r"\W+", " ", work.canonical_title.lower()).strip()
+        seq_sim = difflib.SequenceMatcher(None, t1, t2).ratio()
+        w1 = {w for w in t1.split() if len(w) > 2}
+        w2 = {w for w in t2.split() if len(w) > 2}
+        if w1 and w2 and min(len(w1), len(w2)) >= 3:
+            containment = len(w1 & w2) / min(len(w1), len(w2))
+            title_sim = max(seq_sim, 0.92 * containment)
+        else:
+            title_sim = seq_sim
         score += 0.65 * title_sim
         weights += 0.65
 
@@ -222,9 +228,12 @@ def _parse_crossref_item(item: dict[str, Any]) -> ScholarlyWork:
     year = None
     for date_key in ("published-print", "published-online", "issued", "created"):
         parts = (item.get(date_key) or {}).get("date-parts")
-        if parts and parts[0]:
-            year = int(parts[0][0])
-            break
+        if parts and parts[0] and parts[0][0] is not None:
+            try:
+                year = int(parts[0][0])
+                break
+            except (TypeError, ValueError):
+                continue
 
     containers = item.get("container-title") or []
     venue = containers[0] if containers else None
@@ -249,6 +258,7 @@ async def lookup_scholarly_work(
     year: int | None = None,
     doi: str | None = None,
     *,
+    raw_text: str | None = None,
     client: httpx.AsyncClient | None = None,
     cache: ScholarlyCache | None = None,
     use_cache: bool = True,
@@ -269,9 +279,9 @@ async def lookup_scholarly_work(
 
     candidates: list[ScholarlyWork] = []
     try:
-        # 1. OpenAlex query
-        oa_task = _query_openalex(client, title=title, doi=clean_doi)
-        cr_task = _query_crossref(client, title=title, authors=authors, doi=clean_doi)
+        # 1. OpenAlex + CrossRef queries
+        oa_task = _query_openalex(client, title=title, doi=clean_doi, raw_text=raw_text)
+        cr_task = _query_crossref(client, title=title, authors=authors, doi=clean_doi, raw_text=raw_text)
         oa_works, cr_works = await asyncio.gather(oa_task, cr_task)
         candidates.extend(oa_works)
         candidates.extend(cr_works)
@@ -302,15 +312,17 @@ async def _query_openalex(
     *,
     title: str | None,
     doi: str | None,
+    raw_text: str | None = None,
 ) -> list[ScholarlyWork]:
     if doi:
         resp = await _get_with_backoff(client, f"{OPENALEX_API}/https://doi.org/{doi}")
         if resp and resp.status_code == 200:
             return [_parse_openalex_item(resp.json())]
 
-    if not title:
+    query = title or (raw_text[:200] if raw_text else None)
+    if not query:
         return []
-    resp = await _get_with_backoff(client, OPENALEX_API, params={"search": title, "per-page": 3})
+    resp = await _get_with_backoff(client, OPENALEX_API, params={"search": query, "per-page": 3})
     if not resp or resp.status_code != 200:
         return []
     return [_parse_openalex_item(item) for item in resp.json().get("results", [])]
@@ -322,6 +334,7 @@ async def _query_crossref(
     title: str | None,
     authors: list[str] | None,
     doi: str | None,
+    raw_text: str | None = None,
 ) -> list[ScholarlyWork]:
     if doi:
         resp = await _get_with_backoff(client, f"{CROSSREF_API}/{doi}")
@@ -330,13 +343,24 @@ async def _query_crossref(
             if msg:
                 return [_parse_crossref_item(msg)]
 
-    if not title:
-        return []
-    params: dict[str, Any] = {"query.title": title, "rows": 3}
-    if authors:
-        params["query.author"] = authors[0]
-    resp = await _get_with_backoff(client, CROSSREF_API, params=params)
-    if not resp or resp.status_code != 200:
-        return []
-    items = resp.json().get("message", {}).get("items", [])
-    return [_parse_crossref_item(item) for item in items]
+    if title:
+        params: dict[str, Any] = {"query.title": title, "rows": 3}
+        if authors:
+            params["query.author"] = authors[0]
+        resp = await _get_with_backoff(client, CROSSREF_API, params=params)
+        if resp and resp.status_code == 200:
+            items = resp.json().get("message", {}).get("items", [])
+            if items:
+                return [_parse_crossref_item(item) for item in items]
+
+    if raw_text:
+        resp = await _get_with_backoff(
+            client,
+            CROSSREF_API,
+            params={"query.bibliographic": raw_text[:250], "rows": 3},
+        )
+        if resp and resp.status_code == 200:
+            items = resp.json().get("message", {}).get("items", [])
+            return [_parse_crossref_item(item) for item in items]
+
+    return []

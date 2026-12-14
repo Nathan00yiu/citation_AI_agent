@@ -19,8 +19,8 @@ from src.models import (
 # Regex patterns
 # ---------------------------------------------------------------------------
 
-DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
-URL_RE = re.compile(r"https?://[^\s<>\"'\)\]]+")
+DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:<>A-Za-z0-9]+)\b")
+URL_RE = re.compile(r"https?://[^\s\"']+")
 YEAR_RE = re.compile(r"\b((?:19|20)\d{2}[a-z]?)\b")
 
 # Numeric inline citations: [1], [1, 2], [1-3], [1, 3-5]
@@ -47,6 +47,15 @@ REF_HEADING_RE = re.compile(
     r"^(?:#{1,3}\s*)?(?:\d+(?:\.\d+)*\.?\s+)?(?:References|Reference\s+List|Bibliography|Works\s+Cited|Literature\s+Cited)\s*:?\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+
+POST_REF_HEADING_RE = re.compile(
+    r"^(?:#{1,3}\s*)?(?:\d+(?:\.\d+)*\.?\s+)?(?:Appendix(?:\s+[A-Z0-9]+)?|Appendices|Acknowledgements|Acknowledgments|"
+    r"Supplementary\s+Material|Author\s+Contributions|Funding|Disclosure\s+Statement|"
+    r"Conflicts?\s+of\s+Interest)\.?\s*:?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+PAREN_YEAR_RE = re.compile(r"\(((?:19|20)\d{2}[a-z]?)\)")
 
 
 def parse_document(
@@ -366,6 +375,9 @@ def _parse_text_paper(
     if ref_match:
         body_text = raw_text[: ref_match.start()].strip()
         ref_text = raw_text[ref_match.end() :].strip()
+        post_match = POST_REF_HEADING_RE.search(ref_text)
+        if post_match:
+            ref_text = ref_text[: post_match.start()].strip()
     else:
         body_text = raw_text
         ref_text = ""
@@ -416,17 +428,18 @@ def _preprocess_reference_text(ref_text: str) -> str:
     cleaned_lines: list[str] = []
     for line in lines:
         stripped = line.strip()
-        # Skip standalone page numbers (e.g. "12" or "Page 12")
-        if re.match(r"^(?:page\s+)?\d{1,3}$", stripped, re.IGNORECASE):
-            continue
-        # Join URLs/DOIs wrapped across lines (e.g. line ending in '/' or 'doi:' followed by path)
+        # Join URLs/DOIs wrapped across lines (e.g. ending in '/', '-', or 'doi:')
+        # Check this BEFORE standalone page-number filtering so a trailing '-5' isn't dropped.
         if (
             cleaned_lines
             and stripped
             and " " not in stripped
-            and re.search(r"(?:https?://\S*/|doi:\s*10\.\d+/)$", cleaned_lines[-1], re.IGNORECASE)
+            and re.search(r"(?:https?://\S*[-/]|doi:\s*10\.\d+/)$", cleaned_lines[-1], re.IGNORECASE)
         ):
             cleaned_lines[-1] = cleaned_lines[-1] + stripped
+            continue
+        # Skip standalone page numbers (e.g. "12" or "Page 12")
+        if re.match(r"^(?:page\s+)?\d{1,3}$", stripped, re.IGNORECASE):
             continue
         cleaned_lines.append(line)
 
@@ -470,9 +483,9 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
                 refs.append(_parse_unstructured_reference(ref_id, raw))
         return refs
 
-    # Try "1. " numbered style (1-3 digits only, so wrapped years like "2012." don't split)
+    # Try "1. " numbered style (only if it actually starts near 1, so wrapped page numbers like "198." don't trigger)
     numbered_splits = re.split(r"(?m)^(\d{1,3})\.\s+", cleaned_text)
-    if len(numbered_splits) > 2:
+    if len(numbered_splits) > 4 and numbered_splits[1].strip() in {"1", "01"}:
         refs = []
         for i in range(1, len(numbered_splits), 2):
             ref_id = numbered_splits[i].strip()
@@ -481,23 +494,31 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
                 refs.append(_parse_unstructured_reference(ref_id, raw))
         return refs
 
-    # Blank-line separated chunks (e.g. Markdown or spaced bibliographies)
-    chunks = [c.strip() for c in re.split(r"\n\s*\n", cleaned_text) if c.strip()]
-    if len(chunks) == 1 and "\n" in chunks[0]:
-        # Single block of wrapped PDF lines: group continuation lines into each reference
-        grouped: list[str] = []
-        for raw_line in chunks[0].splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            if grouped and not _looks_like_new_apa_reference(line):
-                grouped[-1] = f"{grouped[-1]} {line}"
-            else:
-                grouped.append(line)
-        chunks = grouped
+    # Group lines across the whole reference block (handles both blank-line-separated
+    # Markdown/spaced lists AND multi-page PDFs where page breaks create blank lines).
+    grouped: list[str] = []
+    saw_blank = False
+    for raw_line in cleaned_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            saw_blank = True
+            continue
+        is_continuation_url = bool(
+            re.match(r"^(?:https?://|doi:|10\.\d{4,9}/|retrieved\s+from|available\s+at)", line, re.IGNORECASE)
+        )
+        if not grouped:
+            grouped.append(line)
+        elif _looks_like_new_apa_reference(line):
+            grouped.append(line)
+        elif saw_blank and not is_continuation_url and re.match(r"^[A-ZÀ-ÖØ-Þ0-9\[]", line) and len(grouped[-1]) > 35:
+            # Blank line before a new capitalized entry (e.g., spaced Markdown refs)
+            grouped.append(line)
+        else:
+            grouped[-1] = f"{grouped[-1]} {line}"
+        saw_blank = False
 
     refs = []
-    for idx, chunk in enumerate(chunks, start=1):
+    for idx, chunk in enumerate(grouped, start=1):
         clean = re.sub(r"\s+", " ", chunk).strip()
         clean = re.sub(r"^[-*]\s+", "", clean)
         if clean:
@@ -507,13 +528,27 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
 
 def _parse_unstructured_reference(ref_id: str, raw_text: str) -> ParsedReference:
     """Heuristically extract DOI, URL, year, authors, title, and venue from a raw citation."""
-    doi_match = DOI_RE.search(raw_text)
+    normalized = (
+        raw_text.replace("\ufb01", "fi")
+        .replace("\ufb02", "fl")
+        .replace("\xa0", " ")
+    )
+    doi_match = DOI_RE.search(normalized)
     doi = _clean_doi(doi_match.group(1)) if doi_match else None
 
-    url_match = URL_RE.search(raw_text)
-    url = url_match.group(0).rstrip(".,;)") if url_match else None
+    url_match = URL_RE.search(normalized)
+    url = None
+    if url_match:
+        url = url_match.group(0).rstrip(".,;]")
+        while url.endswith(")") and url.count(")") > url.count("("):
+            url = url[:-1]
 
-    year_match = YEAR_RE.search(raw_text)
+    # Strip URLs/DOIs before extracting year/title so URL years or paths don't pollute title
+    text_no_links = URL_RE.sub("", normalized)
+    text_no_links = DOI_RE.sub("", text_no_links)
+    text_no_links = re.sub(r"\b(?:doi|url|retrieved\s+from|available\s+at)\s*:?\s*", "", text_no_links, flags=re.IGNORECASE).strip(" .,;:")
+
+    year_match = PAREN_YEAR_RE.search(text_no_links) or YEAR_RE.search(text_no_links)
     year = int(re.sub(r"[a-z]$", "", year_match.group(1))) if year_match else None
 
     # Attempt heuristic split: Authors (Year). Title. Venue.
@@ -523,23 +558,23 @@ def _parse_unstructured_reference(ref_id: str, raw_text: str) -> ParsedReference
     venue: str | None = None
     confidence = 0.45
 
-    quoted_title = re.search(r'[“"]([^"”]{8,})["”]', raw_text)
+    quoted_title = re.search(r'[“"]([^"”]{8,})["”]', text_no_links)
     if quoted_title:
         title = quoted_title.group(1).strip().rstrip(".,")
-        before = raw_text[: quoted_title.start()].strip().rstrip(",.")
+        before = text_no_links[: quoted_title.start()].strip().rstrip(",.")
         if before:
             authors = _split_authors(before)
-        after = raw_text[quoted_title.end() :].strip().lstrip(",. ")
+        after = text_no_links[quoted_title.end() :].strip().lstrip(",. ")
         if after:
             venue = _strip_trailing_links_and_year(after)
         confidence = 0.8 if (authors and title) else 0.6
     elif year_match:
-        before_year = raw_text[: year_match.start()].strip().rstrip("(., ")
-        after_year = raw_text[year_match.end() :].strip().lstrip(").,: ")
+        before_year = text_no_links[: year_match.start()].strip().rstrip("(., ")
+        after_year = text_no_links[year_match.end() :].strip().lstrip(").,: ")
         if before_year:
             authors = _split_authors(before_year)
-        # Split after_year by sentence period
-        parts = [p.strip() for p in re.split(r"\.\s+", after_year, maxsplit=2) if p.strip()]
+        # Split after_year by sentence boundary (., ?, or !)
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", after_year, maxsplit=2) if p.strip()]
         if parts:
             title = parts[0].rstrip(".")
         if len(parts) > 1:
@@ -547,7 +582,7 @@ def _parse_unstructured_reference(ref_id: str, raw_text: str) -> ParsedReference
         confidence = 0.75 if (authors and title and len(title) > 10) else 0.5
     else:
         # Fallback: split by periods
-        parts = [p.strip() for p in re.split(r"\.\s+", raw_text, maxsplit=2) if p.strip()]
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text_no_links, maxsplit=2) if p.strip()]
         if len(parts) >= 2:
             authors = _split_authors(parts[0])
             title = parts[1].rstrip(".")
@@ -569,13 +604,13 @@ def _parse_unstructured_reference(ref_id: str, raw_text: str) -> ParsedReference
 
 
 def _split_authors(raw_authors: str) -> list[str]:
-    cleaned = re.sub(r"\band\b", ",", raw_authors)
-    parts = [p.strip(" ,.") for p in cleaned.split(",") if p.strip(" ,.")]
-    # Rejoin "Last, F." if initials are short
+    cleaned = re.sub(r"\s+(?:and|&)\s+|\s*&\s*", ", ", raw_authors)
+    parts = [p.strip(" ,") for p in cleaned.split(",") if p.strip(" ,")]
+    # Rejoin "Last, F." or "Last, F. M." initials
     merged: list[str] = []
     for part in parts:
-        if merged and len(part) <= 4 and "." in part:
-            merged[-1] = f"{merged[-1]}, {part}"
+        if merged and re.fullmatch(r"(?:[A-ZÀ-ÖØ-Þ]\.?\s*){1,3}", part):
+            merged[-1] = f"{merged[-1]}, {part.strip()}"
         else:
             merged.append(part)
     return merged

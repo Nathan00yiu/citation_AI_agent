@@ -102,7 +102,7 @@ def test_parse_pdf_paper(tmp_path: Path) -> None:
 
 
 def test_parse_multiline_wrapped_apa_pdf_references(tmp_path: Path) -> None:
-    """Verify wrapped APA lines, split URLs, and page numbers stay grouped per reference."""
+    """Verify wrapped APA lines, split URLs, question-mark titles, and post-ref headings."""
     pdf_path = tmp_path / "apa_paper.pdf"
     pdf_doc = fitz.open()
     page = pdf_doc.new_page()
@@ -116,8 +116,9 @@ def test_parse_multiline_wrapped_apa_pdf_references(tmp_path: Path) -> None:
         "10.1080/16184742.2015.1000000\n"
         "14\n"
         "Grix, J., & Carmichael, F. (2012). Why do governments invest in elite sport?\n"
-        "A polemic. International Journal of Sport Policy and Politics, 4(1), 73-90.\n"
-        "https://example.org/grix2012\n",
+        "International Journal of Sport Policy and Politics, 4(1), 73-90.\n"
+        "Appendix\n"
+        "Table 1. Extra data that should not be parsed as a reference.\n",
     )
     pdf_doc.save(pdf_path)
     pdf_doc.close()
@@ -127,4 +128,6 @@ def test_parse_multiline_wrapped_apa_pdf_references(tmp_path: Path) -> None:
     assert doc.references[0].year == 2015
     assert doc.references[0].doi == "10.1080/16184742.2015.1000000"
     assert doc.references[1].year == 2012
-    assert doc.references[1].url == "https://example.org/grix2012"
+    assert doc.references[1].title == "Why do governments invest in elite sport?"
+    assert doc.references[1].url is None
+    assert doc.references[1].doi is None

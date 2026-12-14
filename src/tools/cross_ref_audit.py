@@ -73,14 +73,14 @@ def audit_cross_references(
                     )
                 )
 
-    # 3. References missing a DOI/URL when OpenAlex/CrossRef provides one
+    # 3. References missing a DOI/URL
     if lookup_results:
         for ref in references:
-            lookup = lookup_results.get(ref.ref_id)
-            if not lookup or not lookup.best_match:
+            if ref.doi or ref.url:
                 continue
-            best = lookup.best_match
-            if not ref.doi and not ref.url and (best.doi or best.open_access_url):
+            lookup = lookup_results.get(ref.ref_id)
+            best = lookup.best_match if lookup else None
+            if best and (best.doi or best.open_access_url):
                 canonical_link = f"https://doi.org/{best.doi}" if best.doi else best.open_access_url
                 findings.append(
                     ReferenceFinding(
@@ -99,6 +99,34 @@ def audit_cross_references(
                         },
                         suggested_reference=format_suggested_reference(ref, best.doi, best.open_access_url),
                         suggested_bibtex=format_suggested_bibtex(ref, best.doi, best.open_access_url),
+                    )
+                )
+            elif best:
+                findings.append(
+                    ReferenceFinding(
+                        finding_id=next_id("LINK"),
+                        category=FindingCategory.MISSING_LINK,
+                        severity=Severity.LOW,
+                        ref_id=ref.ref_id,
+                        message=(
+                            f"Reference [{ref.ref_id}] has no DOI or URL in the paper "
+                            "(matched in OpenAlex/CrossRef, but no canonical DOI/open-access URL was listed)."
+                        ),
+                        evidence=ref.raw_text,
+                    )
+                )
+            else:
+                findings.append(
+                    ReferenceFinding(
+                        finding_id=next_id("LINK"),
+                        category=FindingCategory.MISSING_LINK,
+                        severity=Severity.LOW,
+                        ref_id=ref.ref_id,
+                        message=(
+                            f"Reference [{ref.ref_id}] has no DOI or URL in the paper "
+                            "(and no canonical DOI/URL could be retrieved from OpenAlex/CrossRef)."
+                        ),
+                        evidence=ref.raw_text,
                     )
                 )
 

@@ -164,8 +164,25 @@ class CitationAuditAgent:
             else:
                 refined_refs.append(ref)
 
-        # 2. Check URL and DOI reachability concurrently
-        url_tasks: list[tuple[str | None, str, asyncio.Task[Any]]] = []
+        url_sem = asyncio.Semaphore(8)
+        lookup_sem = asyncio.Semaphore(5)
+
+        async def _throttled_check(u: str) -> Any:
+            async with url_sem:
+                return await check_url(u, client=client)
+
+        async def _throttled_lookup(ref: ParsedReference) -> ScholarlyLookupResult:
+            async with lookup_sem:
+                return await lookup_scholarly_work(
+                    title=ref.title,
+                    authors=ref.authors,
+                    year=ref.year,
+                    doi=ref.doi,
+                    raw_text=ref.raw_text,
+                    client=client,
+                    cache=self.cache,
+                )
+
         owns_client = self.http_client is None
         client = self.http_client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
 
@@ -176,16 +193,16 @@ class CitationAuditAgent:
                 for ref in refined_refs:
                     if ref.url:
                         meta.append((ref.ref_id, ref.url))
-                        coros.append(check_url(ref.url, client=client))
+                        coros.append(_throttled_check(ref.url))
                     if ref.doi:
                         doi_url = f"https://doi.org/{ref.doi}"
                         if doi_url != ref.url:
                             meta.append((ref.ref_id, doi_url))
-                            coros.append(check_url(doi_url, client=client))
+                            coros.append(_throttled_check(doi_url))
                 for mention in doc.unlinked_mentions:
                     if mention.mention_type == "bare_url":
                         meta.append((None, mention.text))
-                        coros.append(check_url(mention.text, client=client))
+                        coros.append(_throttled_check(mention.text))
                 results = await asyncio.gather(*coros) if coros else []
                 return [(rid, u, res) for (rid, u), res in zip(meta, results)]
 
@@ -205,17 +222,7 @@ class CitationAuditAgent:
                     )
 
             # 3. Scholarly metadata lookup (OpenAlex & CrossRef)
-            lookup_coros = [
-                lookup_scholarly_work(
-                    title=ref.title,
-                    authors=ref.authors,
-                    year=ref.year,
-                    doi=ref.doi,
-                    client=client,
-                    cache=self.cache,
-                )
-                for ref in refined_refs
-            ]
+            lookup_coros = [_throttled_lookup(ref) for ref in refined_refs]
             lookup_list = await asyncio.gather(*lookup_coros) if lookup_coros else []
             lookup_results: dict[str, ScholarlyLookupResult] = {}
 

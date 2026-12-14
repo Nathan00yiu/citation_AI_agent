@@ -94,6 +94,22 @@ async def check_url(
         error = None
         if soft_404:
             error = "Soft-404 detected in response body"
+        elif status == 403 and is_doi:
+            # Publishers (e.g. MDPI, Taylor & Francis, Elsevier) often block automated
+            # clients with HTTP 403 after doi.org redirects. Verify via DOI Handle API.
+            doi_suffix = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", target_url, flags=re.IGNORECASE)
+            try:
+                handle_resp = await client.get(
+                    f"https://doi.org/api/handles/{doi_suffix}",
+                    timeout=timeout,
+                )
+                if handle_resp.status_code == 200 and handle_resp.json().get("responseCode") == 1:
+                    reachable = True
+                    error = None
+                else:
+                    error = f"HTTP {status} (DOI handle unverified)"
+            except Exception:
+                error = f"HTTP {status}"
         elif status >= 400:
             error = f"HTTP {status}"
 
