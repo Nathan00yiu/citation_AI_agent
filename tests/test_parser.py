@@ -99,3 +99,32 @@ def test_parse_pdf_paper(tmp_path: Path) -> None:
     assert len(doc.references) == 1
     assert doc.references[0].year == 2017
     assert any(c.ref_ids == ["1"] for c in doc.inline_citations)
+
+
+def test_parse_multiline_wrapped_apa_pdf_references(tmp_path: Path) -> None:
+    """Verify wrapped APA lines, split URLs, and page numbers stay grouped per reference."""
+    pdf_path = tmp_path / "apa_paper.pdf"
+    pdf_doc = fitz.open()
+    page = pdf_doc.new_page()
+    page.insert_text(
+        (72, 72),
+        "Beyond the Host Nation\n\n"
+        "References\n"
+        "De Bosscher, V., Shibli, S., Westerbeek, H., & van Bottenburg, M. (2015).\n"
+        "Successful elite sport policies: An international comparison.\n"
+        "https://doi.org/\n"
+        "10.1080/16184742.2015.1000000\n"
+        "14\n"
+        "Grix, J., & Carmichael, F. (2012). Why do governments invest in elite sport?\n"
+        "A polemic. International Journal of Sport Policy and Politics, 4(1), 73-90.\n"
+        "https://example.org/grix2012\n",
+    )
+    pdf_doc.save(pdf_path)
+    pdf_doc.close()
+
+    doc = parse_document(pdf_path, refs_only=True)
+    assert len(doc.references) == 2
+    assert doc.references[0].year == 2015
+    assert doc.references[0].doi == "10.1080/16184742.2015.1000000"
+    assert doc.references[1].year == 2012
+    assert doc.references[1].url == "https://example.org/grix2012"

@@ -410,10 +410,57 @@ def _split_markdown_sections(body_text: str) -> dict[str, str]:
     return sections
 
 
+def _preprocess_reference_text(ref_text: str) -> str:
+    """Clean PDF line-wrap artifacts, page numbers, and split URLs in a reference block."""
+    lines = ref_text.splitlines()
+    cleaned_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        # Skip standalone page numbers (e.g. "12" or "Page 12")
+        if re.match(r"^(?:page\s+)?\d{1,3}$", stripped, re.IGNORECASE):
+            continue
+        # Join URLs/DOIs wrapped across lines (e.g. line ending in '/' or 'doi:' followed by path)
+        if (
+            cleaned_lines
+            and stripped
+            and " " not in stripped
+            and re.search(r"(?:https?://\S*/|doi:\s*10\.\d+/)$", cleaned_lines[-1], re.IGNORECASE)
+        ):
+            cleaned_lines[-1] = cleaned_lines[-1] + stripped
+            continue
+        cleaned_lines.append(line)
+
+    joined = "\n".join(cleaned_lines)
+    # Rejoin hyphenated word wraps (e.g. "inves-\ntigation" -> "investigation")
+    joined = re.sub(r"([a-z]{2,})-\n([a-z]{2,})", r"\1\2", joined)
+    return joined
+
+
+def _looks_like_new_apa_reference(line: str) -> bool:
+    """Return True if a line appears to start a new APA/Harvard reference entry."""
+    s = line.strip()
+    if not s:
+        return False
+    # Never start a new reference on a URL, DOI, or "Retrieved from" continuation
+    if re.match(r"^(?:https?://|doi:|10\.\d{4,9}/|retrieved\s+from|available\s+at)", s, re.IGNORECASE):
+        return False
+    # Standard "Surname, A." or "Surname, A. B."
+    if re.match(r"^[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,30},\s+[A-ZÀ-ÖØ-Þ]", s):
+        return True
+    # Organization / Group author followed by (Year), e.g. "Sport Canada. (2016)."
+    if re.match(r"^[A-ZÀ-ÖØ-Þ][A-Za-z0-9\s,&'\-\.]{2,60}\((?:19|20)\d{2}[a-z]?\)", s):
+        return True
+    return False
+
+
 def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
     """Split a bibliography text block into individual ParsedReference objects."""
+    cleaned_text = _preprocess_reference_text(ref_text).strip()
+    if not cleaned_text:
+        return []
+
     # Try [1] style first
-    bracket_splits = re.split(r"(?m)^\[(\d+)\]\s*", ref_text.strip())
+    bracket_splits = re.split(r"(?m)^\[(\d{1,3})\]\s*", cleaned_text)
     if len(bracket_splits) > 2:
         refs: list[ParsedReference] = []
         for i in range(1, len(bracket_splits), 2):
@@ -423,8 +470,8 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
                 refs.append(_parse_unstructured_reference(ref_id, raw))
         return refs
 
-    # Try "1. " numbered style
-    numbered_splits = re.split(r"(?m)^(\d+)\.\s+", ref_text.strip())
+    # Try "1. " numbered style (1-3 digits only, so wrapped years like "2012." don't split)
+    numbered_splits = re.split(r"(?m)^(\d{1,3})\.\s+", cleaned_text)
     if len(numbered_splits) > 2:
         refs = []
         for i in range(1, len(numbered_splits), 2):
@@ -434,15 +481,24 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
                 refs.append(_parse_unstructured_reference(ref_id, raw))
         return refs
 
-    # Fallback: split by blank lines or non-empty lines (e.g. APA/author-year)
-    chunks = [c.strip() for c in re.split(r"\n\s*\n", ref_text.strip()) if c.strip()]
+    # Blank-line separated chunks (e.g. Markdown or spaced bibliographies)
+    chunks = [c.strip() for c in re.split(r"\n\s*\n", cleaned_text) if c.strip()]
     if len(chunks) == 1 and "\n" in chunks[0]:
-        chunks = [line.strip() for line in chunks[0].splitlines() if line.strip()]
+        # Single block of wrapped PDF lines: group continuation lines into each reference
+        grouped: list[str] = []
+        for raw_line in chunks[0].splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if grouped and not _looks_like_new_apa_reference(line):
+                grouped[-1] = f"{grouped[-1]} {line}"
+            else:
+                grouped.append(line)
+        chunks = grouped
 
     refs = []
     for idx, chunk in enumerate(chunks, start=1):
         clean = re.sub(r"\s+", " ", chunk).strip()
-        # Strip leading markdown bullet
         clean = re.sub(r"^[-*]\s+", "", clean)
         if clean:
             refs.append(_parse_unstructured_reference(str(idx), clean))
