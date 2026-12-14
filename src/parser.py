@@ -449,10 +449,14 @@ def _preprocess_reference_text(ref_text: str) -> str:
     return joined
 
 
-def _looks_like_new_apa_reference(line: str) -> bool:
+def _looks_like_new_apa_reference(line: str, prev_line: str = "") -> bool:
     """Return True if a line appears to start a new APA/Harvard reference entry."""
-    s = line.strip()
+    s = line.strip().lstrip("*•† ").strip()
     if not s:
+        return False
+    # If previous line ended with a comma or '&' (e.g. wrapped author list "... & Ziebarth,"),
+    # this line is a continuation of the same reference, never a new one.
+    if prev_line.rstrip().endswith((",", "&")):
         return False
     # Never start a new reference on a URL, DOI, or "Retrieved from" continuation
     if re.match(r"^(?:https?://|doi:|10\.\d{4,9}/|retrieved\s+from|available\s+at)", s, re.IGNORECASE):
@@ -461,7 +465,8 @@ def _looks_like_new_apa_reference(line: str) -> bool:
     if re.match(r"^[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'\-]{1,30},\s+[A-ZÀ-ÖØ-Þ]", s):
         return True
     # Organization / Group author followed by (Year), e.g. "Sport Canada. (2016)."
-    if re.match(r"^[A-ZÀ-ÖØ-Þ][A-Za-z0-9\s,&'\-\.]{2,60}\((?:19|20)\d{2}[a-z]?\)", s):
+    # Must contain at least one 3+ letter word so wrapped initials like "N. R. (2016)" don't match.
+    if re.match(r"^(?=.*[A-Za-z]{3,})[A-ZÀ-ÖØ-Þ][A-Za-z0-9\s,&'\-\.]{2,60}\((?:19|20)\d{2}[a-z]?\)", s):
         return True
     return False
 
@@ -508,7 +513,7 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
         )
         if not grouped:
             grouped.append(line)
-        elif _looks_like_new_apa_reference(line):
+        elif _looks_like_new_apa_reference(line, grouped[-1]):
             grouped.append(line)
         elif saw_blank and not is_continuation_url and re.match(r"^[A-ZÀ-ÖØ-Þ0-9\[]", line) and len(grouped[-1]) > 35:
             # Blank line before a new capitalized entry (e.g., spaced Markdown refs)
@@ -520,7 +525,7 @@ def _parse_reference_block(ref_text: str) -> list[ParsedReference]:
     refs = []
     for idx, chunk in enumerate(grouped, start=1):
         clean = re.sub(r"\s+", " ", chunk).strip()
-        clean = re.sub(r"^[-*]\s+", "", clean)
+        clean = re.sub(r"^[-*•†]\s*", "", clean)
         if clean:
             refs.append(_parse_unstructured_reference(str(idx), clean))
     return refs
@@ -574,11 +579,24 @@ def _parse_unstructured_reference(ref_id: str, raw_text: str) -> ParsedReference
         if before_year:
             authors = _split_authors(before_year)
         # Split after_year by sentence boundary (., ?, or !)
-        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", after_year, maxsplit=2) if p.strip()]
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", after_year, maxsplit=3) if p.strip()]
         if parts:
-            title = parts[0].rstrip(".")
-        if len(parts) > 1:
-            venue = _strip_trailing_links_and_year(parts[1])
+            is_journal_citation = bool(
+                len(parts) >= 2
+                and re.search(r"\b\d+\s*\(\d+\)|\bpp?\.\s*\d+|\b\d+\s*[-–]\s*\d+", parts[1])
+            )
+            if (
+                parts[0].endswith(("?", "!"))
+                and len(parts) >= 3
+                and not is_journal_citation
+                and not parts[1].startswith("In ")
+            ):
+                title = f"{parts[0]} {parts[1].rstrip('.')}"
+                venue = _strip_trailing_links_and_year(parts[2])
+            else:
+                title = parts[0].rstrip(".")
+                if len(parts) > 1:
+                    venue = _strip_trailing_links_and_year(parts[1])
         confidence = 0.75 if (authors and title and len(title) > 10) else 0.5
     else:
         # Fallback: split by periods

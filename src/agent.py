@@ -251,7 +251,9 @@ class CitationAuditAgent:
                     )
                 else:
                     findings.extend(
-                        self._check_metadata_mismatches(ref, lookup.best_match, next_id)
+                        self._check_metadata_mismatches(
+                            ref, lookup.best_match, next_id, candidates=lookup.candidates
+                        )
                     )
         finally:
             if owns_client:
@@ -420,6 +422,7 @@ class CitationAuditAgent:
         ref: ParsedReference,
         best: ScholarlyWork,
         next_id: Any,
+        candidates: list[ScholarlyWork] | None = None,
     ) -> list[ReferenceFinding]:
         mismatches: list[ReferenceFinding] = []
         verified_ref = ParsedReference(
@@ -437,25 +440,42 @@ class CitationAuditAgent:
         sug_bib = format_suggested_bibtex(verified_ref, best.doi, best.open_access_url)
 
         if ref.year is not None and best.year is not None and ref.year != best.year:
-            mismatches.append(
-                ReferenceFinding(
-                    finding_id=next_id("META"),
-                    category=FindingCategory.METADATA_MISMATCH,
-                    severity=Severity.MEDIUM,
-                    ref_id=ref.ref_id,
-                    message=f"Reference [{ref.ref_id}] lists year {ref.year}, but canonical record has {best.year}.",
-                    expected_metadata={"year": best.year},
-                    observed_metadata={"year": ref.year},
-                    suggested_reference=sug_ref,
-                    suggested_bibtex=sug_bib,
+            # Allow +-1 year difference (common Online-First vs. Print-Issue lag)
+            # and skip if another high-scoring candidate (e.g. CrossRef print year) matches ref.year.
+            candidate_years = {
+                c.year for c in (candidates or []) if c.year is not None and c.match_score >= 0.70
+            }
+            if ref.year not in candidate_years and abs(ref.year - best.year) > 1:
+                mismatches.append(
+                    ReferenceFinding(
+                        finding_id=next_id("META"),
+                        category=FindingCategory.METADATA_MISMATCH,
+                        severity=Severity.MEDIUM,
+                        ref_id=ref.ref_id,
+                        message=f"Reference [{ref.ref_id}] lists year {ref.year}, but canonical record has {best.year}.",
+                        expected_metadata={"year": best.year},
+                        observed_metadata={"year": ref.year},
+                        suggested_reference=sug_ref,
+                        suggested_bibtex=sug_bib,
+                    )
                 )
-            )
 
         if ref.title and best.canonical_title:
             t1 = re.sub(r"\W+", " ", ref.title.lower()).strip()
             t2 = re.sub(r"\W+", " ", best.canonical_title.lower()).strip()
             sim = difflib.SequenceMatcher(None, t1, t2).ratio()
-            if sim < 0.80:
+            w1 = {w for w in t1.split() if len(w) > 2}
+            w2 = {w for w in t2.split() if len(w) > 2}
+            containment = (
+                len(w1 & w2) / min(len(w1), len(w2))
+                if (w1 and w2 and min(len(w1), len(w2)) >= 3)
+                else 0.0
+            )
+            is_subtitle_variant = (
+                (len(t1) >= 12 and len(t2) >= 12 and (t1.startswith(t2) or t2.startswith(t1)))
+                or containment >= 0.90
+            )
+            if sim < 0.80 and not is_subtitle_variant:
                 mismatches.append(
                     ReferenceFinding(
                         finding_id=next_id("META"),
@@ -474,8 +494,21 @@ class CitationAuditAgent:
                 )
 
         if ref.authors and best.authors:
-            r_surnames = {a.split(",")[0].split()[-1].lower() for a in ref.authors if a.strip()}
-            b_surnames = {a.split(",")[0].split()[-1].lower() for a in best.authors if a.strip()}
+            def _surname_tokens(authors_list: list[str]) -> set[str]:
+                tokens: set[str] = set()
+                for a in authors_list:
+                    if not a.strip():
+                        continue
+                    norm = re.sub(r"[\u2010-\u2015\u2212\xad]", "-", a).strip().lower()
+                    surname = norm.split(",")[0].split()[-1]
+                    tokens.add(surname)
+                    for part in surname.split("-"):
+                        if len(part) > 2:
+                            tokens.add(part)
+                return tokens
+
+            r_surnames = _surname_tokens(ref.authors)
+            b_surnames = _surname_tokens(best.authors)
             if r_surnames and b_surnames and not (r_surnames & b_surnames):
                 mismatches.append(
                     ReferenceFinding(

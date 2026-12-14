@@ -59,7 +59,7 @@ class ScholarlyCache:
     ) -> str:
         raw = json.dumps(
             {
-                "v": 2,
+                "v": 4,
                 "title": (title or "").strip().lower(),
                 "authors": [a.strip().lower() for a in (authors or [])],
                 "year": year,
@@ -173,12 +173,28 @@ def _score_candidate(
         score += 0.65 * title_sim
         weights += 0.65
 
+    zero_author_overlap = False
     if query_authors and work.authors:
-        q_surnames = {a.split(",")[0].split()[-1].lower() for a in query_authors if a.strip()}
-        w_surnames = {a.split(",")[0].split()[-1].lower() for a in work.authors if a.strip()}
+        def _surname_tokens(authors_list: list[str]) -> set[str]:
+            tokens: set[str] = set()
+            for a in authors_list:
+                if not a.strip():
+                    continue
+                norm = re.sub(r"[\u2010-\u2015\u2212\xad]", "-", a).strip().lower()
+                surname = norm.split(",")[0].split()[-1]
+                tokens.add(surname)
+                for part in surname.split("-"):
+                    if len(part) > 2:
+                        tokens.add(part)
+            return tokens
+
+        q_surnames = _surname_tokens(query_authors)
+        w_surnames = _surname_tokens(work.authors)
         if q_surnames and w_surnames:
-            overlap = len(q_surnames & w_surnames) / len(q_surnames)
-            score += 0.2 * overlap
+            overlap = len(q_surnames & w_surnames) / max(1, len(query_authors))
+            if overlap == 0.0:
+                zero_author_overlap = True
+            score += 0.2 * min(1.0, overlap)
             weights += 0.2
 
     if query_year is not None and work.year is not None:
@@ -186,7 +202,11 @@ def _score_candidate(
         score += 0.15 * year_score
         weights += 0.15
 
-    return round(score / weights, 4) if weights > 0 else 0.0
+    final = round(score / weights, 4) if weights > 0 else 0.0
+    if zero_author_overlap:
+        # Prevent matching an unrelated paper by a completely different author
+        final = round(final * 0.5, 4)
+    return final
 
 
 def _parse_openalex_item(item: dict[str, Any]) -> ScholarlyWork:
@@ -226,7 +246,7 @@ def _parse_crossref_item(item: dict[str, Any]) -> ScholarlyWork:
             authors.append(full)
 
     year = None
-    for date_key in ("published-print", "published-online", "issued", "created"):
+    for date_key in ("published-print", "published-online", "issued"):
         parts = (item.get(date_key) or {}).get("date-parts")
         if parts and parts[0] and parts[0][0] is not None:
             try:
