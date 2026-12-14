@@ -229,3 +229,7 @@ All unit and end-to-end tests use mocked HTTP/API responses (`respx`) and determ
 ```bash
 python -m pytest -v
 ```
+
+## Deploy
+
+https://nathan00yiu.github.io/citation_AI_agent/
