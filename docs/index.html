@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Citation &amp; Link Audit Agent</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --high: #dc2626;
+      --high-bg: #fef2f2;
+      --medium: #d97706;
+      --medium-bg: #fffbeb;
+      --low: #0284c7;
+      --low-bg: #f0f9ff;
+      --ok: #059669;
+      --ok-bg: #ecfdf5;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: #ffffff;
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.75rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .conn-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+      font-size: 0.86rem;
+    }
+
+    .conn-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-ok { background: var(--ok); }
+    .dot-warn { background: var(--medium); }
+    .dot-err { background: var(--high); }
+
+    .conn-inputs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"], input[type="url"], input[type="password"] {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.84rem;
+      color: var(--text);
+      background: #ffffff;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    .dropzone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
+      background: var(--surface-2);
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
+      cursor: pointer;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: #eef2ff;
+      transform: scale(1.005);
+    }
+
+    .dropzone-icon {
+      font-size: 2rem;
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .dropzone strong {
+      color: var(--text);
+      font-size: 1.05rem;
+    }
+
+    .dropzone p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .options label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .llm-panel {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .llm-panel.visible { display: flex; }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+      transition: background 0.18s, opacity 0.18s;
+    }
+
+    .btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      font-size: 0.83rem;
+    }
+    .btn-secondary:hover { background: #e2e8f0; }
+
+    .status-bar {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .status-bar.loading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+      color: #3730a3;
+    }
+    .status-bar.error {
+      display: block;
+      background: var(--high-bg);
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid #c7d2fe;
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .results { margin-top: 28px; display: none; }
+    .results.visible { display: block; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .stat-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 1.6rem; font-weight: 700; margin-top: 4px; }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tab {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 0.83rem;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .finding-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .finding-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .finding-card.sev-high, .finding-card.sev-critical { border-left-color: var(--high); }
+    .finding-card.sev-medium { border-left-color: var(--medium); }
+    .finding-card.sev-low, .finding-card.sev-info { border-left-color: var(--low); }
+
+    .finding-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .badge {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .badge-high, .badge-critical { background: var(--high-bg); color: #b91c1c; border: 1px solid #fecaca; }
+    .badge-medium { background: var(--medium-bg); color: #b45309; border: 1px solid #fde68a; }
+    .badge-low, .badge-info { background: var(--low-bg); color: #0369a1; border: 1px solid #bae6fd; }
+    .badge-cat { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); font-family: var(--mono); text-transform: none; }
+    .badge-ref { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; font-family: var(--mono); text-transform: none; }
+
+    .finding-msg { margin: 0 0 8px; font-size: 0.96rem; }
+
+    .meta-block {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .meta-block a { color: #2563eb; word-break: break-all; }
+
+    .code-wrap {
+      position: relative;
+      margin-top: 8px;
+    }
+    pre {
+      margin: 0;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: #0f172a;
+      overflow-x: auto;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.74rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+
+    .empty-ok {
+      background: var(--ok-bg);
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      padding: 18px;
+      border-radius: 12px;
+      text-align: center;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Academic Citation &amp; Link Audit Agent</h1>
+        <p class="subtitle">Drop a research paper (<code>.pdf</code>, <code>.tex</code>, <code>.md</code>, or <code>.txt</code>) to verify DOIs, URLs, metadata, and missing citations.</p>
+      </div>
+    </header>
+
+    <div class="conn-bar">
+      <div class="conn-status">
+        <span id="connDot" class="dot dot-warn"></span>
+        <span id="connText">Checking backend...</span>
+      </div>
+      <div class="conn-inputs">
+        <label for="backendUrlInput" style="color:var(--muted);">Backend URL:</label>
+        <input id="backendUrlInput" type="url" placeholder="https://your-backend.onrender.com" style="width:260px;" />
+        <button id="checkBackendBtn" class="btn btn-secondary" type="button">Check</button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <span class="dropzone-icon">📄</span>
+        <strong>Drag &amp; drop your paper here, or click to browse</strong>
+        <p>Supports PDF, LaTeX (.tex), Markdown (.md), and plain text (.txt)</p>
+        <input id="fileInput" type="file" accept=".pdf,.tex,.md,.markdown,.txt" hidden />
+        <div id="selectedFile" class="file-pill" style="display:none;"></div>
+      </div>
+
+      <div class="controls">
+        <div class="options">
+          <label>
+            <span>Optional BibTeX (.bib):</span>
+            <input id="bibInput" type="file" accept=".bib" />
+          </label>
+          <label title="Skip body text and inline citations; jump directly to the References section">
+            <input id="refsOnly" type="checkbox" checked />
+            <span>Reference list only (skip body)</span>
+          </label>
+          <label title="Optionally supply your own OpenAI-compatible API key">
+            <input id="useLlm" type="checkbox" />
+            <span>Enable LLM claim &amp; disambiguation check</span>
+          </label>
+        </div>
+        <button id="auditBtn" class="btn" disabled>Run Citation Audit</button>
+      </div>
+
+      <div id="llmPanel" class="llm-panel">
+        <span>Your LLM Key (optional if server key is disabled):</span>
+        <input id="llmApiKey" type="password" placeholder="sk-... (never stored)" style="width:200px;" />
+        <input id="llmBaseUrl" type="url" placeholder="Base URL (default OpenAI)" style="width:210px;" />
+        <input id="llmModel" type="text" placeholder="Model (e.g. gpt-4o-mini)" style="width:170px;" />
+      </div>
+
+      <div id="statusBar" class="status-bar"></div>
+    </section>
+
+    <section id="results" class="results">
+      <div id="summaryGrid" class="summary-grid"></div>
+
+      <div class="toolbar">
+        <div id="filterTabs" class="tabs"></div>
+        <div style="display:flex; gap:8px;">
+          <button id="dlJsonBtn" class="btn btn-secondary">Download JSON</button>
+          <button id="dlMdBtn" class="btn btn-secondary">Download Markdown</button>
+        </div>
+      </div>
+
+      <div id="findingList" class="finding-list"></div>
+    </section>
+  </div>
+
+  <script>
+    // Replace this with your deployed Render/Railway/Fly.io URL when hosting on GitHub Pages
+    const DEFAULT_DEPLOYED_BACKEND = "";
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const bibInput = document.getElementById("bibInput");
+    const selectedFileEl = document.getElementById("selectedFile");
+    const auditBtn = document.getElementById("auditBtn");
+    const refsOnlyEl = document.getElementById("refsOnly");
+    const useLlmEl = document.getElementById("useLlm");
+    const llmPanel = document.getElementById("llmPanel");
+    const llmApiKeyEl = document.getElementById("llmApiKey");
+    const llmBaseUrlEl = document.getElementById("llmBaseUrl");
+    const llmModelEl = document.getElementById("llmModel");
+    const statusBar = document.getElementById("statusBar");
+    const resultsEl = document.getElementById("results");
+    const summaryGrid = document.getElementById("summaryGrid");
+    const filterTabs = document.getElementById("filterTabs");
+    const findingList = document.getElementById("findingList");
+    const dlJsonBtn = document.getElementById("dlJsonBtn");
+    const dlMdBtn = document.getElementById("dlMdBtn");
+    const backendUrlInput = document.getElementById("backendUrlInput");
+    const checkBackendBtn = document.getElementById("checkBackendBtn");
+    const connDot = document.getElementById("connDot");
+    const connText = document.getElementById("connText");
+
+    let currentFile = null;
+    let currentReport = null;
+    let activeCategory = "all";
+
+    const CATEGORY_LABELS = {
+      all: "All Findings",
+      broken_link: "Broken Links",
+      missing_link: "Missing Links",
+      metadata_mismatch: "Metadata Mismatches",
+      unfound_reference: "Unfound References",
+      missing_citation: "Missing / Orphan Citations",
+      claim_mismatch: "Claim Mismatches"
+    };
+
+    function resolveInitialBackendUrl() {
+      const saved = localStorage.getItem("cite_audit_backend_url");
+      if (saved) return saved;
+      if (window.location.protocol === "file:") return "http://127.0.0.1:8000";
+      if (window.location.hostname.endsWith("github.io")) {
+        return DEFAULT_DEPLOYED_BACKEND || "http://127.0.0.1:8000";
+      }
+      return window.location.origin;
+    }
+
+    function getApiBase() {
+      return backendUrlInput.value.trim().replace(/\/+$/, "");
+    }
+
+    backendUrlInput.value = resolveInitialBackendUrl();
+
+    async function checkBackendHealth() {
+      const base = getApiBase();
+      if (!base) {
+        connDot.className = "dot dot-err";
+        connText.textContent = "Backend URL not configured";
+        return;
+      }
+      connDot.className = "dot dot-warn";
+      connText.textContent = "Connecting / waking up backend...";
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const resp = await fetch(`${base}/api/health`, { signal: controller.signal });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const info = await resp.json();
+        connDot.className = "dot dot-ok";
+        const limitTxt = info.max_upload_mb ? ` · Max ${info.max_upload_mb} MB` : "";
+        connText.textContent = `Backend connected${limitTxt}`;
+        localStorage.setItem("cite_audit_backend_url", base);
+      } catch {
+        connDot.className = "dot dot-err";
+        connText.textContent = "Backend sleeping or unreachable (click Check to retry)";
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    checkBackendBtn.addEventListener("click", checkBackendHealth);
+    backendUrlInput.addEventListener("change", checkBackendHealth);
+    checkBackendHealth();
+
+    useLlmEl.addEventListener("change", () => {
+      llmPanel.classList.toggle("visible", useLlmEl.checked);
+    });
+
+    function setFile(file) {
+      if (!file) return;
+      currentFile = file;
+      selectedFileEl.textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+      selectedFileEl.style.display = "inline-flex";
+      auditBtn.disabled = false;
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+    });
+    fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+    });
+
+    function showStatus(type, html) {
+      statusBar.className = `status-bar ${type}`;
+      statusBar.innerHTML = html;
+    }
+    function hideStatus() {
+      statusBar.className = "status-bar";
+      statusBar.innerHTML = "";
+    }
+
+    auditBtn.addEventListener("click", async () => {
+      if (!currentFile) return;
+      const base = getApiBase();
+      if (!base) {
+        showStatus("error", "Please enter a valid Backend URL above before running the audit.");
+        return;
+      }
+
+      auditBtn.disabled = true;
+      resultsEl.classList.remove("visible");
+      showStatus("loading", `<span class="spinner"></span><span>Parsing paper and verifying links against OpenAlex &amp; CrossRef...</span>`);
+
+      const formData = new FormData();
+      formData.append("file", currentFile);
+      formData.append("refs_only", refsOnlyEl.checked ? "true" : "false");
+      formData.append("use_llm", useLlmEl.checked ? "true" : "false");
+      if (useLlmEl.checked) {
+        if (llmApiKeyEl.value.trim()) formData.append("llm_api_key", llmApiKeyEl.value.trim());
+        if (llmBaseUrlEl.value.trim()) formData.append("llm_base_url", llmBaseUrlEl.value.trim());
+        if (llmModelEl.value.trim()) formData.append("llm_model", llmModelEl.value.trim());
+      }
+      if (bibInput.files[0]) {
+        formData.append("bib_file", bibInput.files[0]);
+      }
+
+      try {
+        const resp = await fetch(`${base}/api/audit`, { method: "POST", body: formData });
+        const rawText = await resp.text();
+        let data = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          showStatus(
+            "error",
+            `Backend server at <code>${escapeHtml(base)}</code> did not return JSON (HTTP ${resp.status}). If hosted on a free tier, it may be waking up—wait a few seconds and try again.`
+          );
+          return;
+        }
+        if (!resp.ok) {
+          showStatus("error", escapeHtml(data.error || `Server error (${resp.status})`));
+          return;
+        }
+        hideStatus();
+        currentReport = data;
+        activeCategory = "all";
+        renderReport(data);
+      } catch (err) {
+        showStatus(
+          "error",
+          `Cannot reach backend server at <code>${escapeHtml(base)}</code> (${escapeHtml(String(err))}). Check the Backend URL or run <code>cite-audit serve</code>.`
+        );
+      } finally {
+        auditBtn.disabled = false;
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderReport(report) {
+      const s = report.summary || {};
+      const byCat = s.counts_by_category || {};
+      const linkIssues = (byCat.broken_link || 0) + (byCat.missing_link || 0);
+
+      summaryGrid.innerHTML = `
+        <div class="stat-card"><div class="stat-label">References</div><div class="stat-value">${s.total_references ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Inline Citations</div><div class="stat-value">${s.total_inline_citations ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Link Issues</div><div class="stat-value" style="color: ${linkIssues ? 'var(--medium)' : 'var(--ok)'}">${linkIssues}</div></div>
+        <div class="stat-card"><div class="stat-label">Total Findings</div><div class="stat-value" style="color: ${s.total_findings ? 'var(--high)' : 'var(--ok)'}">${s.total_findings ?? 0}</div></div>
+      `;
+
+      renderTabs(report);
+      renderFindings(report);
+      resultsEl.classList.add("visible");
+    }
+
+    function renderTabs(report) {
+      const findings = report.findings || [];
+      const counts = { all: findings.length };
+      for (const f of findings) {
+        counts[f.category] = (counts[f.category] || 0) + 1;
+      }
+
+      filterTabs.innerHTML = Object.entries(CATEGORY_LABELS)
+        .filter(([key]) => key === "all" || counts[key])
+        .map(([key, label]) => `
+          <button class="tab ${activeCategory === key ? "active" : ""}" data-cat="${key}">
+            ${label} (${counts[key] || 0})
+          </button>
+        `)
+        .join("");
+
+      filterTabs.querySelectorAll(".tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeCategory = btn.dataset.cat;
+          renderTabs(report);
+          renderFindings(report);
+        });
+      });
+    }
+
+    function renderFindings(report) {
+      const all = report.findings || [];
+      const items = activeCategory === "all" ? all : all.filter((f) => f.category === activeCategory);
+
+      if (!items.length) {
+        findingList.innerHTML = `<div class="empty-ok">No issues found in this category.</div>`;
+        return;
+      }
+
+      findingList.innerHTML = items.map((f, idx) => {
+        const sev = escapeHtml(f.severity || "info");
+        const refBadge = f.ref_id ? `<span class="badge badge-ref">ref: ${escapeHtml(f.ref_id)}</span>` : "";
+        const urlHtml = f.url_checked
+          ? `<div><strong>URL:</strong> <a href="${escapeHtml(f.url_checked)}" target="_blank" rel="noopener noreferrer">${escapeHtml(f.url_checked)}</a></div>`
+          : "";
+        const evHtml = f.evidence ? `<div><strong>Evidence:</strong> ${escapeHtml(f.evidence)}</div>` : "";
+        const diffHtml = (f.expected_metadata || f.observed_metadata)
+          ? `<div><strong>Expected:</strong> <code>${escapeHtml(JSON.stringify(f.expected_metadata))}</code> &nbsp;|&nbsp; <strong>Observed:</strong> <code>${escapeHtml(JSON.stringify(f.observed_metadata))}</code></div>`
+          : "";
+        const sugRefHtml = f.suggested_reference
+          ? `<div style="margin-top:6px;"><strong>Suggested Reference:</strong> ${escapeHtml(f.suggested_reference)}</div>`
+          : "";
+        const bibHtml = f.suggested_bibtex
+          ? `<div class="code-wrap"><pre id="bib-${idx}">${escapeHtml(f.suggested_bibtex)}</pre><button class="copy-btn" data-copy="bib-${idx}">Copy BibTeX</button></div>`
+          : "";
+
+        const metaBlock = (urlHtml || evHtml || diffHtml || sugRefHtml)
+          ? `<div class="meta-block">${urlHtml}${evHtml}${diffHtml}${sugRefHtml}</div>`
+          : "";
+
+        return `
+          <div class="finding-card sev-${sev}">
+            <div class="finding-header">
+              <span class="badge badge-${sev}">${sev}</span>
+              <span class="badge badge-cat">${escapeHtml(f.category)}</span>
+              ${refBadge}
+              <span style="color:var(--muted); font-size:0.8rem; margin-left:auto;">${escapeHtml(f.finding_id)}</span>
+            </div>
+            <p class="finding-msg">${escapeHtml(f.message)}</p>
+            ${metaBlock}
+            ${bibHtml}
+          </div>
+        `;
+      }).join("");
+
+      findingList.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pre = document.getElementById(btn.dataset.copy);
+          if (!pre) return;
+          await navigator.clipboard.writeText(pre.textContent);
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = orig; }, 1500);
+        });
+      });
+    }
+
+    function downloadText(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    dlJsonBtn.addEventListener("click", () => {
+      if (!currentReport) return;
+      const clean = { ...currentReport };
+      delete clean.markdown_report;
+      downloadText("audit_report.json", JSON.stringify(clean, null, 2), "application/json");
+    });
+
+    dlMdBtn.addEventListener("click", () => {
+      if (!currentReport || !currentReport.markdown_report) return;
+      downloadText("audit_report.md", currentReport.markdown_report, "text/markdown");
+    });
+  </script>
+</body>
+</html>

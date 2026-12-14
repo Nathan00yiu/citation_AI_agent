@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: citation-audit-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: CORS_ORIGINS
+        value: https://nathan00yiu.github.io
+      - key: MAX_UPLOAD_MB
+        value: "15"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "10"
+      - key: ALLOW_SERVER_LLM
+        value: "false"
+      - key: SCHOLARLY_MAILTO
+        value: citation-audit@example.com

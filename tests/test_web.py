@@ -3,21 +3,34 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 import respx
 from starlette.testclient import TestClient
 
-from src.web import app
+from src.web import _REQUEST_LOG, app
 
 
-def test_index_and_health() -> None:
+@pytest.fixture(autouse=True)
+def _clear_rate_limit() -> None:
+    _REQUEST_LOG.clear()
+
+
+def test_index_health_and_cors() -> None:
     client = TestClient(app)
-    res_health = client.get("/api/health")
+    res_health = client.get(
+        "/api/health",
+        headers={"Origin": "https://nathan00yiu.github.io"},
+    )
     assert res_health.status_code == 200
-    assert res_health.json() == {"status": "ok"}
+    data = res_health.json()
+    assert data["status"] == "ok"
+    assert "max_upload_mb" in data
+    assert res_health.headers.get("access-control-allow-origin") == "https://nathan00yiu.github.io"
 
     res_index = client.get("/")
     assert res_index.status_code == 200
     assert "Drag &amp; drop your paper here" in res_index.text
+    assert "Backend URL:" in res_index.text
 
 
 def test_audit_upload_rejects_unsupported_extension() -> None:
@@ -28,6 +41,35 @@ def test_audit_upload_rejects_unsupported_extension() -> None:
     )
     assert resp.status_code == 400
     assert "Unsupported file type" in resp.json()["error"]
+
+
+def test_audit_upload_enforces_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAX_UPLOAD_MB", "0.0001")  # ~100 bytes
+    client = TestClient(app)
+    resp = client.post(
+        "/api/audit",
+        files={"file": ("big.md", b"x" * 500, "text/markdown")},
+    )
+    assert resp.status_code == 413
+    assert "upload limit" in resp.json()["error"]
+
+
+def test_audit_upload_enforces_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "2")
+    client = TestClient(app)
+    for _ in range(2):
+        r = client.post(
+            "/api/audit",
+            files={"file": ("bad.exe", b"1", "application/octet-stream")},
+        )
+        assert r.status_code == 400
+
+    r_limited = client.post(
+        "/api/audit",
+        files={"file": ("bad.exe", b"1", "application/octet-stream")},
+    )
+    assert r_limited.status_code == 429
+    assert "Rate limit exceeded" in r_limited.json()["error"]
 
 
 @respx.mock

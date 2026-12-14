@@ -6,10 +6,16 @@ A modular Python CLI and library that reviews research papers (`.pdf`, `.tex` + 
 
 ## Try the program: 
 
-``` cmd
+Local host:
+
+``` 
 cite-audit serve
 
 ```
+
+OR
+
+
 https://nathan00yiu.github.io/citation_AI_agent/
 
 ---
@@ -216,6 +222,48 @@ async def inspect_single_reference() -> None:
 
 asyncio.run(inspect_single_reference())
 ```
+
+---
+
+## Deploying: GitHub Pages Frontend + Cloud Python Backend
+
+If you host the frontend on **GitHub Pages** (`https://nathan00yiu.github.io`) and run the Python API (`src.web:app`) separately on a cloud host (Render, Railway, Fly.io, or a VPS):
+
+### Step 1: Deploy the Python Backend (Docker / Render / Railway / Fly.io)
+
+This repository includes a [`Dockerfile`](Dockerfile) and [`render.yaml`](render.yaml) ready for deployment:
+
+1. Push this repo to GitHub.
+2. Create a new Web Service on **Render** (or Railway / Fly.io) pointing to this repository's `Dockerfile`.
+3. Configure the following environment variables on the backend:
+
+| Variable | Recommended Value | Purpose |
+| --- | --- | --- |
+| `CORS_ORIGINS` | `https://nathan00yiu.github.io` | Restricts browser API access to your GitHub Pages origin (comma-separated for multiple). |
+| `MAX_UPLOAD_MB` | `15` | Caps uploaded paper size (`413 Payload Too Large` above this limit). |
+| `RATE_LIMIT_PER_MINUTE` | `10` | Per-IP sliding-window rate limit (`429 Too Many Requests` when exceeded; `0` disables). |
+| `ALLOW_SERVER_LLM` | `false` | Prevents public visitors from spending your server's `LLM_API_KEY` quota; users can still supply their own key in the UI. |
+| `SCHOLARLY_MAILTO` | `you@example.com` | Polite contact email sent to OpenAlex & CrossRef APIs. |
+
+Or run the container yourself on any VPS:
+
+```bash
+docker build -t citation-audit-api .
+docker run -p 8000:8000 \
+  -e CORS_ORIGINS="https://nathan00yiu.github.io" \
+  -e MAX_UPLOAD_MB="15" \
+  -e RATE_LIMIT_PER_MINUTE="10" \
+  -e ALLOW_SERVER_LLM="false" \
+  citation-audit-api
+```
+
+### Step 2: Enable GitHub Pages (`docs/index.html`)
+
+1. Set `DEFAULT_DEPLOYED_BACKEND` in [`docs/index.html`](docs/index.html) (and [`src/static/index.html`](src/static/index.html)) to your deployed backend URL (e.g. `https://citation-audit-api.onrender.com`), **or** enter the URL directly in the **Backend URL** bar in the UI (saved in `localStorage`).
+2. In your GitHub repository: **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `/docs`**.
+3. Open `https://nathan00yiu.github.io/<repo-name>/`:
+   - The top status bar automatically pings `/api/health` and shows **Backend connected**, **Connecting / waking up...** (for free-tier cold starts), or **Backend sleeping or unreachable**.
+   - Check **"Reference list only (skip body)"** to jump straight to the References section.
 
 ---
 
