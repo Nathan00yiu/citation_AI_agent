@@ -4,8 +4,12 @@ A modular Python CLI and library that reviews research papers (`.pdf`, `.tex` + 
 
 ---
 
-## Try the program:
+## Try the program: 
 
+``` cmd
+cite-audit serve
+
+```
 https://nathan00yiu.github.io/citation_AI_agent/
 
 ---
