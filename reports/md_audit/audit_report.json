@@ -1,0 +1,100 @@
+{
+  "document_path": "samples\\draft.md",
+  "document_title": "﻿# Sample Draft",
+  "generated_at": "2026-12-14T03:35:07.783231Z",
+  "summary": {
+    "total_references": 1,
+    "total_inline_citations": 1,
+    "total_unlinked_mentions": 2,
+    "total_findings": 4,
+    "counts_by_category": {
+      "broken_link": 1,
+      "missing_link": 1,
+      "missing_citation": 2
+    },
+    "counts_by_severity": {
+      "high": 1,
+      "medium": 3
+    }
+  },
+  "findings": [
+    {
+      "finding_id": "URL-001",
+      "category": "broken_link",
+      "severity": "high",
+      "ref_id": null,
+      "marker": null,
+      "message": "Link 'https://example.invalid/not-found-test' is unreachable ([Errno 11001] getaddrinfo failed).",
+      "evidence": "status=None, soft_404=False",
+      "url_checked": "https://example.invalid/not-found-test",
+      "expected_metadata": null,
+      "observed_metadata": null,
+      "suggested_bibtex": null,
+      "suggested_reference": null
+    },
+    {
+      "finding_id": "LINK-001",
+      "category": "missing_link",
+      "severity": "medium",
+      "ref_id": "1",
+      "marker": null,
+      "message": "Reference [1] omits a DOI/URL, but a canonical link exists: https://doi.org/10.48550/arxiv.1706.03762",
+      "evidence": "Vaswani, A., et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems, 30.",
+      "url_checked": null,
+      "expected_metadata": null,
+      "observed_metadata": {
+        "doi": "10.48550/arxiv.1706.03762",
+        "open_access_url": "https://proceedings.neurips.cc/paper_files/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html"
+      },
+      "suggested_bibtex": "@article{ref_1,\n  title = {Attention Is All You Need},\n  author = {Vaswani and A and et al},\n  year = {2017},\n  journal = {Advances in Neural Information Processing Systems, 30},\n  doi = {10.48550/arxiv.1706.03762},\n  url = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html},\n}",
+      "suggested_reference": "Vaswani, A, et al (2017). Attention Is All You Need. Advances in Neural Information Processing Systems, 30. https://doi.org/10.48550/arxiv.1706.03762"
+    },
+    {
+      "finding_id": "CITE-002",
+      "category": "missing_citation",
+      "severity": "medium",
+      "ref_id": null,
+      "marker": null,
+      "message": "Bare URL 'https://api.openalex.org/works/W2741809807' appears in the body without a formal reference entry.",
+      "evidence": "For a real link check, see [OpenAlex](https://api.openalex.org/works/W2741809807).",
+      "url_checked": "https://api.openalex.org/works/W2741809807",
+      "expected_metadata": null,
+      "observed_metadata": null,
+      "suggested_bibtex": null,
+      "suggested_reference": null
+    },
+    {
+      "finding_id": "CITE-003",
+      "category": "missing_citation",
+      "severity": "medium",
+      "ref_id": null,
+      "marker": null,
+      "message": "Bare URL 'https://example.invalid/not-found-test' appears in the body without a formal reference entry.",
+      "evidence": "A broken check is [Dead Link](https://example.invalid/not-found-test).",
+      "url_checked": "https://example.invalid/not-found-test",
+      "expected_metadata": null,
+      "observed_metadata": null,
+      "suggested_bibtex": null,
+      "suggested_reference": null
+    }
+  ],
+  "verified_references": [
+    {
+      "ref_id": "1",
+      "raw_text": "Vaswani, A., et al. (2017). Attention Is All You Need. Advances in Neural Information Processing Systems, 30.",
+      "title": "Attention Is All You Need",
+      "authors": [
+        "Vaswani",
+        "A",
+        "et al"
+      ],
+      "year": 2017,
+      "venue": "Advances in Neural Information Processing Systems, 30",
+      "doi": null,
+      "url": null,
+      "bibtex_key": null,
+      "parse_confidence": 0.75
+    }
+  ],
+  "claim_evaluations": []
+}
